@@ -16,6 +16,110 @@ ENDANGER_FUNDING_MULTIPLIER = {
 }
 BASE_FUNDING = 100000  # 基础拨款额度（元）
 
+# ---- 谱系代录说明（待核口述线索的留存与复核） ----
+# 谱系材料状态之间必须可区分：尚无材料 / 材料待核 仍属待核，不能直接当作已确认谱系；
+# 明确不存在师承是登记人作出的明确声明，既不同于前两种，也不等于补造师承。
+LINEAGE_MATERIAL_STATES = [
+    "尚无材料",
+    "材料待核",
+    "明确不存在师承",
+    "书面补证已确认",
+    "口述线索已复核",
+    "谱系已确认",
+]
+LINEAGE_PENDING_STATES = {"尚无材料", "材料待核"}
+LINEAGE_MEDIA_TYPES = ["可播放影像", "现场交接凭证"]
+
+
+def find_lineage_note(note_ref: str | None) -> dict[str, Any] | None:
+    """按代录编号查谱系代录说明；编号关闭后仍可回查。"""
+    ref = str(note_ref or "").strip()
+    if not ref:
+        return None
+    return next(
+        (r for r in store.rows("inheritor") if str(r.get("代录编号") or "").strip() == ref),
+        None,
+    )
+
+
+def lineage_original_records(original_id: str | None) -> list[dict[str, Any]]:
+    """按原件编号取技艺实录中未撤回的登记（同一原件可能先有交接凭证、后有可播放影像）。"""
+    oid = str(original_id or "").strip()
+    if not oid:
+        return []
+    return [
+        r for r in store.rows("skill_record")
+        if str(r.get("原件编号") or "").strip() == oid and r.get("status") != "已撤回"
+    ]
+
+
+def _is_voucher(record: dict[str, Any]) -> bool:
+    return (
+        str(record.get("载体类型") or "").strip() == "现场交接凭证"
+        or str(record.get("记录形式") or "").strip() == "现场交接凭证"
+    )
+
+
+def _has_media_storage(record: dict[str, Any]) -> bool:
+    return bool(str(record.get("存储位置") or "").strip())
+
+
+def lineage_original_status(original_id: str | None) -> dict[str, Any]:
+    """如实回答“原件是否已入档、是否真能播放”，不把交接凭证当成影像。"""
+    records = lineage_original_records(original_id)
+    archived = [r for r in records if r.get("status") == "已确认"]
+    vouchers = [r for r in records if _is_voucher(r)]
+    playable = [
+        r for r in archived
+        if not _is_voucher(r) and _has_media_storage(r)
+    ]
+    usable = playable[0] if playable else None
+    return {
+        "original": str(original_id or "").strip(),
+        "exists": bool(records),
+        "archived": bool(archived),
+        "playable": bool(playable),
+        "voucher_only": bool(vouchers) and not playable,
+        "records": records,
+        "record": usable or (archived[0] if archived else (records[0] if records else None)),
+    }
+
+
+def validate_lineage_scope(note: dict[str, Any], record: dict[str, Any]) -> str | None:
+    """校验原件是否落在原批准范围内，阻止跨项目、地点或他人借用待核说明。"""
+    checks = [
+        ("姓名", "传承人姓名", "传承人"),
+        ("代录者", "代录者", "代录者"),
+        ("代录授权项目", "关联项目", "项目"),
+        ("代录授权地点", "记录地点", "地点"),
+    ]
+    for note_field, record_field, label in checks:
+        expected = str(note.get(note_field) or "").strip()
+        actual = str(record.get(record_field) or "").strip()
+        if not expected:
+            if actual:
+                return f"谱系代录说明未登记授权{label}，无法核实原件来处，不能借用"
+            continue
+        if actual != expected:
+            return (
+                f"口述原件与谱系代录说明的{label}不一致"
+                f"（应为「{expected}」），待核说明不能跨{label}借用"
+            )
+    return None
+
+
+def describe_lineage_evidence(original_id: str | None) -> tuple[bool, str, dict[str, Any] | None]:
+    """返回（是否可用作复核依据, 失败或可用说明, 可播放原件登记）。"""
+    status = lineage_original_status(original_id)
+    if status["playable"]:
+        return True, "原件已入档且形成可播放影像", status["record"]
+    if status["voucher_only"]:
+        return False, "现场交接凭证不能冒充已经可播放的影像，原件尚未编目入档", None
+    if status["exists"]:
+        return False, "原件已交给现场但尚未形成可播放影像，未完成编目入档", None
+    return False, "尚无材料：未找到可核实的口述原件", None
+
+
 # ---- 传承人级别 ----
 INHERITOR_LEVELS = ["县级", "市级", "省级", "国家级", "世界级"]
 LEVEL_TRAINING_QUOTA = {

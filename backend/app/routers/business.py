@@ -15,6 +15,7 @@ from app.business import (
     get_workshop_names,
     get_document_titles,
 )
+from app.services.skill_record import skill_record_original_status
 
 router = APIRouter(prefix="/api/business", tags=["跨模块业务"])
 
@@ -74,3 +75,22 @@ def restoration_recommendations() -> list[dict]:
 def aggregate_report(year: str) -> dict:
     """聚合所有模块数据，用于生成年度报告。"""
     return aggregate_annual_data(year)
+
+
+@router.get("/skill-record/original-status")
+def skill_record_original_status_route(original: str) -> dict:
+    """技艺实录工作台：如实查原件是否已入档、是否真能播放。"""
+    status = skill_record_original_status(original)
+    return {
+        "original": status["original"],
+        "exists": status["exists"],
+        "archived": status["archived"],
+        "playable": status["playable"],
+        "voucher_only": status["voucher_only"],
+        "message": (
+            "原件已入档且形成可播放影像" if status["playable"]
+            else "现场交接凭证不能冒充已经可播放的影像" if status["voucher_only"]
+            else "尚未形成可播放影像" if status["exists"]
+            else "尚无材料：未找到该原件"
+        ),
+    }

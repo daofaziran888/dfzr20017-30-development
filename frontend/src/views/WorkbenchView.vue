@@ -75,7 +75,7 @@
         <h3>登记{{ meta.entity }}</h3>
         <label v-for="field in meta.fields" :key="field" class="create-field">
           <span>{{ field }}</span>
-          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="meta.fields.slice(0, 3).includes(field)" />
+          <input v-model="createValues[field]" :data-testid="`create-${field}`" :required="isRequiredField(field)" />
         </label>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
@@ -130,8 +130,18 @@ const statusSummary = computed(() =>
   })),
 )
 
-function resetFilters() {
-  filters.value = {}
+// 前三项通常是必填；传承谱系仅在书面材料齐全时必填，
+// 口述待核或明确不存在师承时允许留空，由后端按材料状态继续校验。
+function isRequiredField(field: string): boolean {
+  const index = meta.fields.indexOf(field)
+  if (index < 0 || index >= 3) return false
+  if (field === '传承谱系') {
+    return createValues.value['谱系材料状态'] === '谱系已确认'
+  }
+  return true
+}
+
+function resetFilters() {  filters.value = {}
   void reload()
 }
 

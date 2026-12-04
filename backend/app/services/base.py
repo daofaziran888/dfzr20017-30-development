@@ -48,9 +48,13 @@ class BaseModuleService:
         with store.edit(self.MODULE):
             return self._create_entry(values)
 
+    def _required_fields_for(self, values: dict[str, Any]) -> list[str]:
+        """允许子类按登记内容调整必填项（例如待核谱系可暂缺传承谱系）。"""
+        return self.REQUIRED_FIELDS
+
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [
-            field for field in self.REQUIRED_FIELDS
+            field for field in self._required_fields_for(values)
             if not str(values.get(field) or "").strip()
         ]
         if missing:
